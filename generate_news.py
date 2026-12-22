@@ -80,6 +80,10 @@ INITIAL_RETRY_DELAY_SECONDS = 1
 MAX_RETRY_DELAY_SECONDS = 16
 
 
+def is_dry_run():
+    return os.environ.get("DRY_RUN", "").strip().lower() in ("1", "true", "yes", "on")
+
+
 def _is_retryable_gemini_error(error):
     code = getattr(error, "code", None)
     if code in (429, 503):
@@ -275,6 +279,10 @@ Then provide:
 
 
 def send_telegram_alert(today, highlights):
+    if is_dry_run():
+        print("[INFO] Dry run enabled; skipping Telegram alert.")
+        return
+
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
     chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
     if not token or not chat_id:
