@@ -1,6 +1,7 @@
 import os
 import re
 import textwrap
+import time
 from datetime import datetime, timezone
 
 import feedparser
@@ -73,6 +74,57 @@ CATEGORIES = {
         "tagline": "ENGLISH DESK • TOP HEADLINES",
     },
 }
+
+MAX_GENERATE_CONTENT_ATTEMPTS = 5
+INITIAL_RETRY_DELAY_SECONDS = 1
+MAX_RETRY_DELAY_SECONDS = 16
+
+
+def _is_retryable_gemini_error(error):
+    code = getattr(error, "code", None)
+    if code in (429, 503):
+        return True
+
+    status = str(getattr(error, "status", "")).upper()
+    if status in ("UNAVAILABLE", "RESOURCE_EXHAUSTED", "TOO_MANY_REQUESTS"):
+        return True
+
+    message = str(error).upper()
+    return any(
+        marker in message
+        for marker in (
+            "503 UNAVAILABLE",
+            "429 RESOURCE_EXHAUSTED",
+            "429 TOO_MANY_REQUESTS",
+            "RATE LIMIT",
+        )
+    )
+
+
+def generate_content_with_retry(client, prompt):
+    for attempt in range(MAX_GENERATE_CONTENT_ATTEMPTS):
+        try:
+            return client.models.generate_content(
+                model="gemini-3.5-flash-lite",
+                contents=prompt,
+            )
+        except Exception as exc:
+            if (
+                attempt == MAX_GENERATE_CONTENT_ATTEMPTS - 1
+                or not _is_retryable_gemini_error(exc)
+            ):
+                raise
+
+            delay = min(
+                INITIAL_RETRY_DELAY_SECONDS * (2**attempt),
+                MAX_RETRY_DELAY_SECONDS,
+            )
+            print(
+                f"[WARN] Gemini request failed with a retryable error; "
+                f"retrying in {delay}s ({attempt + 1}/"
+                f"{MAX_GENERATE_CONTENT_ATTEMPTS - 1} retries)."
+            )
+            time.sleep(delay)
 
 
 def fetch_rss_items(feed_urls, max_items=5):
@@ -206,10 +258,7 @@ Then provide:
 (Your natural, idiomatic Hindi journalism in Devanagari—do not translate word-for-word; write as a native Hindi editor would)
 """
 
-    response = client.models.generate_content(
-        model="gemini-3.5-flash-lite",
-        contents=prompt,
-    )
+    response = generate_content_with_retry(client, prompt)
     raw_text = (response.text or "").strip()
 
     cover_headline = f"{category} Briefing: Key Developments"

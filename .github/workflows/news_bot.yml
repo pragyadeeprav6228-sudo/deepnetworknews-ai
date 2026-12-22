@@ -21,7 +21,7 @@ jobs:
           python-version: '3.11'
 
       - name: Install dependencies
-        run: pip install google-genai feedparser pillow requests
+        run: pip install -r requirements.txt
 
       - name: Generate bilingual news
         env:
